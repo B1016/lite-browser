@@ -14,34 +14,23 @@ jobs:
         with: { distribution: temurin, java-version: '17' }
       - uses: gradle/actions/setup-gradle@v4
         with: { gradle-version: '8.7' }
-      - uses: actions/cache@v4
-        id: ks
-        with:
-          path: ~/.android/debug.keystore
-          key: debug-keystore
-      - name: Use the saved signing key
+      - name: Load or create the signing key
         run: |
-          if [ -f signing/debug.keystore.b64 ]; then
-            mkdir -p ~/.android
-            base64 -d signing/debug.keystore.b64 > ~/.android/debug.keystore
-            echo "KEY=saved" >> "$GITHUB_ENV"
+          mkdir -p signing
+          if [ -f signing/key.b64 ]; then
+            base64 -d signing/key.b64 > signing/debug.keystore
           else
-            echo "KEY=from cache: ${{ steps.ks.outputs.cache-hit }}" >> "$GITHUB_ENV"
+            keytool -genkeypair -storetype pkcs12 -keystore signing/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            base64 signing/debug.keystore > signing/key.b64
+            git config user.name github-actions
+            git config user.email github-actions@users.noreply.github.com
+            git add signing/key.b64
+            git commit -m "Keep the signing key"
+            git push
           fi
       - run: gradle assembleDebug --no-daemon
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cp app/build/outputs/apk/debug/app-debug.apk LiteBrowser.apk
-          gh release create "v$GITHUB_RUN_NUMBER" LiteBrowser.apk --title "Lite Browser $GITHUB_RUN_NUMBER" --notes "Signing key: $KEY"
-      - name: Keep the signing key in the repo
-        run: |
-          if [ ! -f signing/debug.keystore.b64 ]; then
-            mkdir -p signing
-            base64 ~/.android/debug.keystore > signing/debug.keystore.b64
-            git config user.name github-actions
-            git config user.email github-actions@users.noreply.github.com
-            git add signing
-            git commit -m "Keep the signing key"
-            git push
-          fi
+          gh release create "v$GITHUB_RUN_NUMBER" LiteBrowser.apk --title "Lite Browser $GITHUB_RUN_NUMBER" --notes "APK below"
